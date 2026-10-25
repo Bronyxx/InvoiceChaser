@@ -1,0 +1,88 @@
+name: Deploy — Production
+
+# Triggers:
+#   1. Publishing a GitHub release (e.g. tag v1.2.3)
+#   2. Manual dispatch from the Actions tab (choose which tag to deploy)
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Git SHA or tag to deploy (e.g. sha-abc1234 or v1.2.3). Leave blank for latest main.'
+        required: false
+        default: ''
+
+env:
+  PROD_APP: invoice-chaser-prod
+  PROD_URL: https://invoice-chaser-prod.fly.dev
+
+jobs:
+  deploy-prod:
+    name: Deploy to Production (Fly.io)
+    runs-on: ubuntu-latest
+
+    # ── Approval gate ──────────────────────────────────────────────────────────
+    # Create a "production" GitHub Environment (Settings → Environments → production)
+    # and add yourself (or your team) as a Required Reviewer.
+    # The job will pause here until someone clicks "Approve" in the GitHub UI.
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy to production
+        run: |
+          if [ -n "${{ github.event.inputs.image_tag }}" ]; then
+            IMAGE="ghcr.io/${{ github.repository }}:${{ github.event.inputs.image_tag }}"
+            flyctl deploy --remote-only --app ${{ env.PROD_APP }} --image "$IMAGE" --strategy rolling
+          else
+            flyctl deploy --remote-only --app ${{ env.PROD_APP }} --strategy rolling
+          fi
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Wait for production to stabilise
+        run: |
+          echo "Waiting for ${{ env.PROD_URL }}/healthz..."
+          for i in $(seq 1 20); do
+            if curl -sf "${{ env.PROD_URL }}/healthz" > /dev/null; then
+              echo "Production is healthy"
+              exit 0
+            fi
+            echo "  attempt $i/20 — sleeping 5s"
+            sleep 5
+          done
+          echo "Production never became healthy"
+          exit 1
+
+      - name: Smoke test production
+        run: bash scripts/smoke-test.sh ${{ env.PROD_URL }}
+
+      # ── Slack alerts ──────────────────────────────────────────────────────────
+      - name: Alert — production deploy SUCCEEDED
+        if: success()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$SLACK_WEBHOOK_URL" ]; then
+            curl -s -X POST "$SLACK_WEBHOOK_URL" \
+              -H 'Content-type: application/json' \
+              -d "{\"text\":\"✅ *Production deploy succeeded* for \`${{ github.repository }}\`\\nVersion: \`${{ github.ref_name }}\`\\n<$RUN_URL|View run>\"}"
+          fi
+
+      - name: Alert — production deploy FAILED
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$SLACK_WEBHOOK_URL" ]; then
+            curl -s -X POST "$SLACK_WEBHOOK_URL" \
+              -H 'Content-type: application/json' \
+              -d "{\"text\":\"🚨 *Production deploy FAILED* for \`${{ github.repository }}\`\\nVersion: \`${{ github.ref_name }}\`\\n<$RUN_URL|View run>\\n*Action required: check if a rollback is needed.*\"}"
+          fi
