@@ -21,6 +21,7 @@ export const asyncHandler =
   };
 
 // Register this LAST in app.ts
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const errorHandler = (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof ZodError) {
     return res.status(400).json({ error: "Invalid input", details: err.flatten() });
