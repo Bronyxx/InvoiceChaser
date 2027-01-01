@@ -1,0 +1,65 @@
+name: Deploy — Staging
+
+# Runs automatically after CI succeeds on main.
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+
+env:
+  STAGING_APP: invoice-chaser-staging
+  STAGING_URL: https://invoice-chaser-staging.fly.dev
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging (Fly.io)
+    # Only run if CI passed — not if it failed or was cancelled
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+
+    # Optional: add the "staging" GitHub Environment so you get a
+    # deployment record in the GitHub UI (Settings → Environments → staging)
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy to staging
+        run: flyctl deploy --remote-only --app ${{ env.STAGING_APP }} --strategy rolling
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Wait for staging to stabilise
+        run: |
+          echo "Waiting for ${{ env.STAGING_URL }}/healthz..."
+          for i in $(seq 1 20); do
+            if curl -sf "${{ env.STAGING_URL }}/healthz" > /dev/null; then
+              echo "Staging is healthy"
+              exit 0
+            fi
+            echo "  attempt $i/20 — sleeping 5s"
+            sleep 5
+          done
+          echo "Staging never became healthy"
+          exit 1
+
+      - name: Smoke test staging
+        run: bash scripts/smoke-test.sh ${{ env.STAGING_URL }}
+
+      # ── Alert on failure ────────────────────────────────────────────────────
+      # If SLACK_WEBHOOK_URL secret is not set the curl is silently skipped.
+      - name: Alert — staging deploy failed
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$SLACK_WEBHOOK_URL" ]; then
+            curl -s -X POST "$SLACK_WEBHOOK_URL" \
+              -H 'Content-type: application/json' \
+              -d "{\"text\":\"🚨 *Staging deploy FAILED* for \`${{ github.repository }}\`\\nCommit: \`${{ github.sha }}\`\\n<$RUN_URL|View run>\"}"
+          fi

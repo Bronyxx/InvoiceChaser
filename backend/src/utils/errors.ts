@@ -1,0 +1,33 @@
+import { NextFunction, Request, RequestHandler, Response } from "express";
+import { ZodError } from "zod";
+
+export class AppError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export class NotFoundError extends AppError {
+  constructor(message = "Not found") {
+    super(404, message);
+  }
+}
+
+// Express 4 does not catch rejected promises, so wrap async handlers
+export const asyncHandler =
+  (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): RequestHandler =>
+  (req, res, next) => {
+    fn(req, res, next).catch(next);
+  };
+
+// Register this LAST in app.ts
+export const errorHandler = (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ZodError) {
+    return res.status(400).json({ error: "Invalid input", details: err.flatten() });
+  }
+  if (err instanceof AppError) {
+    return res.status(err.status).json({ error: err.message });
+  }
+  console.error(err);
+  res.status(500).json({ error: "Server error" });
+};

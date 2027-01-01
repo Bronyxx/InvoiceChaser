@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InvoiceStatus {
+  draft
+  open
+  paid
+  uncollectible
+  void
+}
+
+enum ReminderTone {
+  polite
+  firm
+  final
+}
+
+enum ReminderStatus {
+  pending
+  sent
+  failed
+  skipped
+}
+
+enum ReplyClass {
+  dispute
+  already_paid
+  other
+}
+
+model Organization {
+  id               String            @id @default(cuid())
+  name             String
+  senderEmail      String?
+  timezone         String            @default("UTC")
+  remindersEnabled Boolean           @default(true)
+  stripeConnection StripeConnection?
+
+  customers    Customer[]
+  invoices     Invoice[]
+  suppressions EmailSuppression[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model StripeConnection {
+  id                   String @id @default(cuid())
+  organizationId       String @unique
+  stripeAccountId      String @unique
+  encryptedAccessToken String
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Customer {
+  id             String   @id @default(cuid())
+  organizationId String
+  stripeId       String
+  name           String
+  email          String?
+
+  reliabilityScore Float?
+  onTimeRatio      Float?
+  avgDaysLate      Float?
+  scoreUpdatedAt   DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoices     Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, stripeId])
+  @@index([organizationId])
+}
+
+model Invoice {
+  id               String        @id @default(cuid())
+  organizationId   String
+  customerId       String
+  stripeId         String        @unique
+  number           String?
+  status           InvoiceStatus
+  currency         String
+  amountDue        Int
+  amountPaid       Int           @default(0)
+  dueDate          DateTime?
+  paidAt           DateTime?
+  hostedInvoiceUrl String?
+  lastSyncedAt     DateTime?
+  lastRemindedAt   DateTime?
+  reminderCount    Int           @default(0)
+  remindersPaused  Boolean       @default(false)
+  pauseReason      String?
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  lineItems    InvoiceLineItem[]
+  events       InvoiceEvent[]
+  reminders    Reminder[]
+  replies      InboundReply[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, status, dueDate])
+  @@index([customerId])
+}
+
+model InvoiceLineItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  stripeId    String?
+  description String?
+  quantity    Int     @default(1)
+  amount      Int
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model InvoiceEvent {
+  id        String   @id @default(cuid())
+  invoiceId String
+  type      String
+  data      Json?
+  createdAt DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, createdAt])
+}
+
+model WebhookEvent {
+  id            String    @id @default(cuid())
+  stripeEventId String    @unique
+  type          String
+  processedAt   DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+model Reminder {
+  id                String         @id @default(cuid())
+  invoiceId         String
+  sequence          Int
+  tone              ReminderTone
+  status            ReminderStatus @default(pending)
+  daysOverdue       Int
+  subject           String?
+  body              String?
+  scheduledFor      DateTime
+  claimedAt         DateTime?
+  attempts          Int            @default(0)
+  sentAt            DateTime?
+  llmModel          String?
+  providerMessageId String?
+  error             String?
+  createdAt         DateTime       @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([invoiceId, sequence])
+  @@index([status, scheduledFor])
+}
+
+model InboundReply {
+  id                String     @id @default(cuid())
+  invoiceId         String
+  fromEmail         String
+  body              String
+  classification    ReplyClass
+  providerMessageId String?
+  handledAt         DateTime?
+  createdAt         DateTime   @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model EmailSuppression {
+  id             String   @id @default(cuid())
+  organizationId String
+  email          String
+  reason         String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email])
+}
