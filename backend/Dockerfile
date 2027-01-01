@@ -7,6 +7,7 @@
 # ─────────────────────────────────────────────────
 FROM node:22-alpine AS builder
 WORKDIR /app
+RUN apk upgrade --no-cache
 
 # Layer-cache npm install separately from source code
 COPY package*.json ./
@@ -37,7 +38,8 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 # Install production deps only
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm
 
 # Copy compiled application from builder
 COPY --from=builder /app/dist ./dist
