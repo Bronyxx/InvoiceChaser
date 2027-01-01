@@ -7,7 +7,7 @@
 # ─────────────────────────────────────────────────
 FROM node:22-alpine AS builder
 WORKDIR /app
-RUN apk upgrade --no-cache
+
 
 # Layer-cache npm install separately from source code
 COPY package*.json ./
@@ -32,6 +32,7 @@ RUN npm run build
 # ─────────────────────────────────────────────────
 FROM node:22-alpine AS runner
 WORKDIR /app
+RUN apk upgrade --no-cache
 
 # Create a dedicated non-root user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
