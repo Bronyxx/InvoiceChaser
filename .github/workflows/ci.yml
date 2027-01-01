@@ -159,7 +159,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ needs.build.outputs.image }}
           format: sarif
@@ -221,8 +221,10 @@ jobs:
             --network host \
             -e DATABASE_URL=postgresql://invoice:invoice@localhost:5432/invoice_chaser \
             -e TOKEN_ENCRYPTION_KEY=${{ secrets.TOKEN_ENCRYPTION_KEY }} \
+            -e STRIPE_SECRET_KEY=sk_test_dummy \
             -e NODE_ENV=production \
             -e PORT=3000 \
+            
             ${{ needs.build.outputs.image }}
 
       - name: Wait for app to become healthy
