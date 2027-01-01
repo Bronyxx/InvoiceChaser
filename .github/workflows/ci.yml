@@ -162,16 +162,16 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ needs.build.outputs.image }}
-          format: sarif
-          output: trivy-results.sarif
+          format: table
+          # output: trivy-results.sarif
           severity: CRITICAL,HIGH
           exit-code: '1'
 
-      - name: Upload scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v3
-        if: always()   # upload even if scan found vulnerabilities
-        with:
-          sarif_file: trivy-results.sarif
+      #- name: Upload scan results to GitHub Security tab
+      #  uses: github/codeql-action/upload-sarif@v3
+      # if: always()   # upload even if scan found vulnerabilities
+      #  with:
+      #    sarif_file: trivy-results.sarif
 
   # ──────────────────────────────────────────────────────────────────────────
   # 5. Smoke test — spin up the built image and hit all health endpoints
