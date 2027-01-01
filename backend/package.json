@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "main": "index.js",
   "type": "module",
+  "overrides": {
+  "effect": "^3.22.1",
+  "mysql2": "^3.24.7"
+},
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",

@@ -224,7 +224,6 @@ jobs:
             -e STRIPE_SECRET_KEY=sk_test_dummy \
             -e NODE_ENV=production \
             -e PORT=3000 \
-            
             ${{ needs.build.outputs.image }}
 
       - name: Wait for app to become healthy
